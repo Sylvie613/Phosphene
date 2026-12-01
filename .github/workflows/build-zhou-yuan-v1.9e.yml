@@ -1,0 +1,63 @@
+name: Build Zhou Yuan V1.9E card PNG
+
+on:
+  push:
+    paths:
+      - 'downloads/zhou-yuan-v1.9e.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build SillyTavern PNG card
+        shell: bash
+        run: |
+          python - <<'PY'
+          import base64, binascii, json, struct, zlib
+          from pathlib import Path
+
+          src = Path("downloads/zhou-yuan-v1.9e.json")
+          out = Path("downloads/zhou-yuan-v1.9e.png")
+          raw = src.read_bytes()
+          json.loads(raw.decode("utf-8"))
+          chara = base64.b64encode(raw)
+
+          w, h = 512, 768
+          rgb = bytes((0xFF, 0xAA, 0x45))
+          row = b"\x00" + rgb * w
+          pixels = row * h
+
+          def chunk(kind, data):
+              crc = binascii.crc32(kind + data) & 0xffffffff
+              return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
+
+          png = (
+              b"\x89PNG\r\n\x1a\n"
+              + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+              + chunk(b"tEXt", b"chara\x00" + chara)
+              + chunk(b"tEXt", b"Software\x00SillyTavern Character Card")
+              + chunk(b"IDAT", zlib.compress(pixels, 9))
+              + chunk(b"IEND", b"")
+          )
+          out.write_bytes(png)
+          print(f"Wrote {out} ({len(png)} bytes)")
+          PY
+
+      - name: Commit generated PNG
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add downloads/zhou-yuan-v1.9e.png
+          if git diff --cached --quiet; then
+            echo "No changes."
+          else
+            git commit -m "Build Zhou Yuan V1.9E PNG card"
+            git push
+          fi
